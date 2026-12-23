@@ -21,6 +21,7 @@ import { createHazardSystem } from '../three/hazards.js';
 import { createHero } from '../three/hero.js';
 import { buildMonolithWorld, createSwordMesh } from '../three/monolith.js';
 import { createWeatherSystem } from '../three/weather.js';
+import { triggerHaptic } from '../core/haptics.js';
 
 export class TinyAscentEngine {
   constructor(canvas, save, sound, onUIEvent) {
@@ -304,7 +305,12 @@ export class TinyAscentEngine {
     this.camera.position.copy(this.cameraPos);
     this.camera.lookAt(this.cameraLook);
     this.onUIEvent('modeChange', { mode: 'climbing' });
-    this.onUIEvent('toast', { text: 'Hold Q / E to grip hands, WASD to reach, SPACE to lunge, C for chalk.' });
+    const isTouch = Boolean(window.TinyAscentNative) || window.matchMedia?.('(pointer: coarse)').matches;
+    this.onUIEvent('toast', {
+      text: isTouch
+        ? 'Use stick to reach, hold L/R Grip, tap Lunge or Chalk!'
+        : 'Hold Q / E to grip hands, WASD to reach, SPACE to lunge, C for chalk.',
+    });
   }
 
   resetHeroToBase() {
@@ -369,6 +375,26 @@ export class TinyAscentEngine {
     this.touchSneak = on;
   }
 
+  _haptic(pattern) {
+    if (this.save.settings.haptics !== false) {
+      triggerHaptic(pattern);
+    }
+  }
+
+  handleAppBackground(isBackground) {
+    if (isBackground) {
+      this.sound.stopFallWhistle();
+      this.sound.ctx?.suspend?.().catch(() => {});
+      this.keys.clear();
+      this.touchLeftGrip = false;
+      this.touchRightGrip = false;
+      this.touchMove.x = 0;
+      this.touchMove.y = 0;
+    } else if (this.sound.ctx?.state === 'suspended') {
+      this.sound.ctx.resume?.().catch(() => {});
+    }
+  }
+
   useChalk() {
     if (this.mode !== 'climbing' || this.paused) return;
     if (this.chalkCooldown > 0) return;
@@ -376,6 +402,7 @@ export class TinyAscentEngine {
     this.chalkTime = 8.0 + (chalkLvl - 1) * 1.6;
     this.chalkCooldown = Math.max(8, 16 - (chalkLvl - 1) * 1.3);
     this.sound.playChalk();
+    this._haptic('click');
     this.hero.spawnPuff(this.pos.clone().add(new THREE.Vector3(0, 0.9, 0.15)), 10, false);
     this.onUIEvent('toast', { text: 'Hands chalked! Grip steadied.' });
   }
@@ -392,6 +419,7 @@ export class TinyAscentEngine {
     const kicked = this.hazards.kickAttached(1 + (recoveryLvl - 1) * 0.22);
     if (kicked) {
       this.sound.playKick();
+      this._haptic('heavy');
       this.awardPoints(22, 'Shoved off!');
       this.shakeAmount = 0.25;
       this.hero.spawnPuff(this.pos, 7, false);
@@ -412,6 +440,7 @@ export class TinyAscentEngine {
     this.lungeCooldown = Math.max(0.55, 1.0 - (speedLvl - 1) * 0.06);
     this.airGraceTimer = 0.42 + (recoveryLvl - 1) * 0.07;
     this.sound.playLunge();
+    this._haptic('click');
     this.hero.spawnPuff(this.pos.clone().add(new THREE.Vector3(0, 0.2, 0)), 6, false);
   }
 
@@ -430,8 +459,9 @@ export class TinyAscentEngine {
       this.hero.heldSword.visible = false;
       this.placedSword.visible = true;
       this.sound.playSwordPlace();
+      this._haptic('gold');
       this.noiseLevel = Math.min(1, this.noiseLevel + 0.14);
-      this.onUIEvent('toast', { text: 'Sword placed beside the titan! Press [SPACE] or [F] to POKE!' });
+      this.onUIEvent('toast', { text: 'Sword placed beside the titan! Tap [POKE] or press [SPACE]!' });
     } else if (this.swordPlaced && dPoke < 3.9) {
       this._triggerVictory();
     }
@@ -442,8 +472,9 @@ export class TinyAscentEngine {
     this.world.plinthSword.visible = false;
     this.hero.heldSword.visible = true;
     this.sound.playSwordGrab();
+    this._haptic('gold');
     this.awardPoints(120, 'Blade Claimed!');
-    this.onUIEvent('toast', { text: 'HOLD SHIFT to tiptoe quietly around behind the dinosaur!' });
+    this.onUIEvent('toast', { text: 'Toggle SNEAK (or Hold SHIFT) to tiptoe behind the dinosaur!' });
   }
 
   _triggerVictory() {
@@ -452,6 +483,7 @@ export class TinyAscentEngine {
     this.pokeAnim = 1.0;
     this.dino.setMode('defeated');
     this.sound.playPoke();
+    this._haptic('victory');
     setTimeout(() => this.sound.playVictory(), 280);
 
     // Burst golden victory fireworks above summit!
@@ -730,6 +762,7 @@ export class TinyAscentEngine {
       this.leftHold = this._findNearestHold(this.pos.x - 0.45, this.pos.y + 1.05);
       if (this.leftHold) {
         this.sound.playSnap(this.leftHold.type === 'gold');
+        this._haptic(this.leftHold.type === 'gold' ? 'gold' : 'snap');
         this.hero.spawnPuff(new THREE.Vector3(this.pos.x - 0.4, this.pos.y + 1.0, FRONT_FACE_Z + 0.3), 3);
         if (this.leftHold.type === 'gold') {
           this.stamina = Math.min(maxStamina, this.stamina + 8);
@@ -747,6 +780,7 @@ export class TinyAscentEngine {
       this.rightHold = this._findNearestHold(this.pos.x + 0.45, this.pos.y + 1.05);
       if (this.rightHold) {
         this.sound.playSnap(this.rightHold.type === 'gold');
+        this._haptic(this.rightHold.type === 'gold' ? 'gold' : 'snap');
         this.hero.spawnPuff(new THREE.Vector3(this.pos.x + 0.4, this.pos.y + 1.0, FRONT_FACE_Z + 0.3), 3);
         if (this.rightHold.type === 'gold') {
           this.stamina = Math.min(maxStamina, this.stamina + 8);
@@ -885,6 +919,7 @@ export class TinyAscentEngine {
         if (this.hitInvuln > 0) return;
         this.hitInvuln = 0.8;
         this.sound.playHit();
+        this._haptic('heavy');
         const resist = 1 + ((this.save.upgrades.grip ?? 1) - 1) * 0.14;
         const knock = (bothHeld ? 4.8 : 9.4) / resist;
         this.vel.x += dir * knock;
@@ -902,7 +937,8 @@ export class TinyAscentEngine {
       },
       onCritterAttach: () => {
         this.sound.playCritterChitter();
-        this.onUIEvent('toast', { text: 'Critter on your legs! Tap [SPACE] to kick it off!' });
+        this._haptic('slip');
+        this.onUIEvent('toast', { text: 'Critter on your legs! Tap [KICK / SPACE]!' });
       },
       onCritterPull: (stepDt) => {
         this.shakeAmount = Math.max(this.shakeAmount, 0.08);
@@ -912,6 +948,7 @@ export class TinyAscentEngine {
         if (this.hitInvuln > 0) return;
         this.hitInvuln = 0.9;
         this.sound.playHit();
+        this._haptic('heavy');
         const resist = 1 + ((this.save.upgrades.grip ?? 1) - 1) * 0.14;
         this.vel.x += dir * (5.2 / resist);
         this.vel.y -= 5.8 / resist;
@@ -1012,6 +1049,7 @@ export class TinyAscentEngine {
       this.vel.set(0, 0, 0);
       this.hero.bodyPivot.rotation.set(0, Math.PI, 0);
       this.sound.playImpact();
+      this._haptic('impact');
       this.hazards.clear();
       this.runFalls += 1;
       this.save.falls += 1;
@@ -1146,6 +1184,7 @@ export class TinyAscentEngine {
       this.dinoThrowTimer = 0;
       this.dino.setMode('roar');
       this.sound.playDinoRoar();
+      this._haptic('impact');
       this.hero.setPanic(true);
       this.shakeAmount = 0.85;
       this.onUIEvent('toast', { text: 'ROAR!! The dinosaur woke up and threw you off the mountain!' });

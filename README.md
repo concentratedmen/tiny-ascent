@@ -41,6 +41,20 @@ npm run build
 npm run preview
 ```
 
+## Android APK (Native Mobile Edition)
+
+The `android/` folder wraps **Tiny Ascent** into a signed, offline-ready Android APK (`com.tinyascent.game`) using **WebViewAssetLoader** (serving the Vite bundle from `https://appassets.androidplatform.net/assets/index.html` with full WebGL 2, ES modules, and `localStorage`), **sticky immersive landscape fullscreen**, **display-cutout safe areas**, **native `VibrationEffect` haptics**, **Back-button pause/close handling**, **keep-screen-on**, and a **custom Pixar-style adaptive icon**.
+
+Mobile touch controls include a **virtual analog thumbstick** (left thumb), independent multi-touch **`L Grip` / `R Grip`**, **`Lunge / Kick`**, **`Chalk`**, and a summit **`Sneak` toggle**.
+
+Build locally (requires JDK 17/21, Gradle 8.8+, and Android SDK 35):
+
+```bash
+npm run build:apk
+```
+
+The signed release APK outputs to `android/app/build/outputs/apk/release/app-release.apk`.
+
 ## Optional Firebase Hosting & Global Leaderboard
 
 The app works offline using `localStorage`. To deploy and enable Cloud Firestore leaderboard sync:

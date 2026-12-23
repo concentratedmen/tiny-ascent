@@ -13,6 +13,8 @@ export const DEFAULT_SETTINGS = {
   cameraMode: 'heroic', // 'heroic' | 'tight' | 'low'
   graphicsQuality: 'high', // 'high' | 'balanced' | 'low'
   reducedMotion: false,
+  haptics: true,
+  touchControls: 'auto', // 'auto' | 'on' | 'off'
   suitColor: 'vermilion',
   playerName: 'Climber',
 };

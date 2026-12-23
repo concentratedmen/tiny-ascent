@@ -175,6 +175,8 @@ export function setupHUD(save, engine, sound) {
     $('set-quality').value = s.graphicsQuality;
     $('set-muted').checked = Boolean(s.muted);
     $('set-reduced-motion').checked = Boolean(s.reducedMotion);
+    $('set-haptics').checked = s.haptics !== false;
+    $('set-touch-controls').value = s.touchControls || 'auto';
 
     const mv = $('set-master-vol');
     mv.value = String(Math.round(s.masterVolume * 100));
@@ -246,6 +248,15 @@ export function setupHUD(save, engine, sound) {
     save.settings.reducedMotion = e.target.checked;
     persistSaveState(save);
   });
+  $('set-haptics').addEventListener('change', (e) => {
+    save.settings.haptics = e.target.checked;
+    persistSaveState(save);
+  });
+  $('set-touch-controls').addEventListener('change', (e) => {
+    save.settings.touchControls = e.target.value;
+    persistSaveState(save);
+    updateTouchVisibility();
+  });
   $('set-master-vol').addEventListener('input', (e) => {
     syncSliderCSS(e.target, $('out-master-vol'));
     save.settings.masterVolume = Number(e.target.value) / 100;
@@ -281,6 +292,13 @@ export function setupHUD(save, engine, sound) {
   $('btn-title-settings').addEventListener('click', () => openDialog('settings'));
 
   $('btn-hud-shop').addEventListener('click', () => openDialog('shop'));
+  $('btn-hud-cam').addEventListener('click', () => {
+    const modes = ['heroic', 'tight', 'low'];
+    const idx = modes.indexOf(save.settings.cameraMode);
+    save.settings.cameraMode = modes[(idx + 1) % modes.length];
+    persistSaveState(save);
+    showToast(`Camera: ${save.settings.cameraMode.toUpperCase()}`);
+  });
   $('btn-hud-settings').addEventListener('click', () => openDialog('settings'));
   $('btn-hud-pause').addEventListener('click', () => engine.togglePause());
 
@@ -310,14 +328,80 @@ export function setupHUD(save, engine, sound) {
     openDialog('lb');
   });
 
-  // Touch / clickable hand grip buttons & action chips
+  // Touch / Android Virtual Analog Thumbstick
+  const joystick = $('touch-joystick');
+  const knob = $('joystick-knob');
+  let stickPointerId = null;
+
+  function updateTouchVisibility() {
+    const mode = save.settings.touchControls || 'auto';
+    const isTouchCapable =
+      Boolean(window.TinyAscentNative) ||
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      window.innerWidth <= 920 ||
+      window.innerHeight <= 520;
+    const show = mode === 'on' || (mode === 'auto' && isTouchCapable);
+    joystick.hidden = !show;
+  }
+
+  function resetStick() {
+    stickPointerId = null;
+    knob.style.transform = 'translate(0px, 0px)';
+    engine.setTouchMove(0, 0);
+  }
+
+  function updateStickFromPoint(clientX, clientY) {
+    const rect = joystick.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = Math.max(24, rect.width * 0.36);
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const nx = dx / maxR;
+    const ny = -dy / maxR; // Drag UP = +1 (climb / walk forward)
+    const dead = 0.14;
+    engine.setTouchMove(Math.abs(nx) < dead ? 0 : nx, Math.abs(ny) < dead ? 0 : ny);
+  }
+
+  joystick.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    stickPointerId = e.pointerId;
+    joystick.setPointerCapture?.(e.pointerId);
+    updateStickFromPoint(e.clientX, e.clientY);
+  });
+  joystick.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== stickPointerId) return;
+    e.preventDefault();
+    updateStickFromPoint(e.clientX, e.clientY);
+  });
+  joystick.addEventListener('pointerup', (e) => {
+    if (e.pointerId === stickPointerId) resetStick();
+  });
+  joystick.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === stickPointerId) resetStick();
+  });
+  window.addEventListener('resize', updateTouchVisibility);
+
+  // Touch / clickable hand grip buttons & action chips (independent multi-touch pointerIds!)
   const bindHoldButton = (el, onDown, onUp) => {
+    let activeId = null;
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      activeId = e.pointerId;
       el.setPointerCapture?.(e.pointerId);
       onDown();
     });
-    const end = () => onUp();
+    const end = (e) => {
+      if (activeId !== null && e.pointerId !== undefined && e.pointerId !== activeId) return;
+      activeId = null;
+      onUp();
+    };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
   };
@@ -331,13 +415,36 @@ export function setupHUD(save, engine, sound) {
     () => engine.setTouchGrip('right', true),
     () => engine.setTouchGrip('right', false)
   );
-  bindHoldButton(
-    $('btn-action-sneak'),
-    () => engine.setTouchSneak(true),
-    () => engine.setTouchSneak(false)
-  );
+
+  let sneakToggled = false;
+  $('btn-action-sneak').addEventListener('click', () => {
+    sneakToggled = !sneakToggled;
+    engine.setTouchSneak(sneakToggled);
+    $('btn-action-sneak').setAttribute('aria-pressed', String(sneakToggled));
+    $('btn-action-sneak').textContent = sneakToggled ? 'Sneak: ON' : 'Sneak: Off';
+  });
   $('btn-action-chalk').addEventListener('click', () => engine.useChalk());
   $('btn-action-lunge').addEventListener('click', () => engine.handlePrimaryAction());
+
+  // Android hardware / gesture Back button bridge
+  window.TinyAscentBackPressed = () => {
+    for (const dlg of Object.values(dialogs)) {
+      if (dlg?.open) {
+        if (dlg === dialogs.victory) return true;
+        dlg.close();
+        if (dlg === dialogs.pause && engine.paused) engine.togglePause();
+        return true;
+      }
+    }
+    if (engine.mode !== 'title' && engine.mode !== 'victory') {
+      engine.togglePause();
+      return true;
+    }
+    return false;
+  };
+  window.TinyAscentLifecycle = (isBg) => {
+    engine.handleAppBackground(Boolean(isBg));
+  };
 
   // Engine event bridge
   function handleUIEvent(event, payload) {
@@ -351,9 +458,14 @@ export function setupHUD(save, engine, sound) {
       $('btn-action-chalk').hidden = m === 'summit';
       $('btn-action-lunge').textContent = m === 'summit' ? 'Interact / Poke' : 'Lunge / Kick';
       if (m === 'climbing') {
+        sneakToggled = false;
+        engine.setTouchSneak(false);
+        $('btn-action-sneak').setAttribute('aria-pressed', 'false');
+        $('btn-action-sneak').textContent = 'Sneak: Off';
         $('hud-controls-strip').innerHTML =
           '<span><kbd>Q</kbd>/<kbd>E</kbd> Grip Hands</span><span><kbd>WASD</kbd> Reach</span><span><kbd>SPACE</kbd> Lunge / Kick</span><span><kbd>C</kbd> Chalk</span><span><kbd>V</kbd> Camera</span>';
       }
+      updateTouchVisibility();
       persistSaveState(save);
       syncTitleStats();
     } else if (event === 'pauseChange') {
@@ -452,6 +564,7 @@ export function setupHUD(save, engine, sound) {
 
   syncTitleStats();
   syncSettingsUI();
+  updateTouchVisibility();
 
   return { handleUIEvent };
 }

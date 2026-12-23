@@ -89,6 +89,9 @@
             <button id="btn-hud-shop" type="button" class="btn-icon-label" aria-label="Open Upgrade Shop (U)">
               Gear <kbd>U</kbd>
             </button>
+            <button id="btn-hud-cam" type="button" class="btn-icon" aria-label="Switch Camera Angle (V)" title="Camera Angle">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            </button>
             <button id="btn-hud-settings" type="button" class="btn-icon" aria-label="Settings" title="Settings">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.09H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
@@ -116,15 +119,22 @@
         <!-- Toast banner -->
         <div id="hud-toast" class="hud-toast" role="status" hidden></div>
 
-        <!-- Bottom Climbing Telemetry & Grip Controls -->
+        <!-- Bottom Climbing Telemetry & Controls -->
         <div id="hud-climb-bottom" class="hud-bottom">
+          <!-- Virtual Analog Thumbstick (auto-shown on touch/Android or when enabled in Settings) -->
+          <div id="touch-joystick" class="touch-joystick" aria-label="Virtual movement thumbstick" hidden>
+            <div class="joystick-ring">
+              <div id="joystick-knob" class="joystick-knob"></div>
+            </div>
+          </div>
+
           <div class="grip-card">
             <div class="grip-hand-row">
               <button id="btn-grip-left" type="button" class="hand-pill" data-active="true">
-                <span class="hand-key">Q</span> Left Grip
+                <span class="hand-key">Q</span> L Grip
               </button>
               <button id="btn-grip-right" type="button" class="hand-pill" data-active="true">
-                Right Grip <span class="hand-key">E</span>
+                R Grip <span class="hand-key">E</span>
               </button>
             </div>
             <div class="stamina-wrap">
@@ -137,7 +147,7 @@
             <div class="mini-status-row">
               <span id="hud-chalk-state" class="mini-tag">Chalk Ready [C]</span>
               <span id="hud-combo-state" class="mini-tag" hidden>Rhythm ×3</span>
-              <span id="hud-critter-warn" class="mini-tag tag-danger" hidden>Critter! [SPACE] Kick!</span>
+              <span id="hud-critter-warn" class="mini-tag tag-danger" hidden>Critter! Kick!</span>
             </div>
           </div>
 
@@ -149,11 +159,11 @@
             <span><kbd>V</kbd> Camera</span>
           </div>
 
-          <!-- Compact touch action pad for mobile / pointer users -->
+          <!-- Compact touch action pad for mobile / Android thumbs -->
           <div class="touch-actions">
             <button id="btn-action-chalk" type="button" class="btn-chip">Chalk</button>
             <button id="btn-action-lunge" type="button" class="btn-chip btn-chip-accent">Lunge / Kick</button>
-            <button id="btn-action-sneak" type="button" class="btn-chip" hidden>Hold Sneak</button>
+            <button id="btn-action-sneak" type="button" class="btn-chip" aria-pressed="false" hidden>Sneak: Off</button>
           </div>
         </div>
       </div>
@@ -266,6 +276,18 @@
               <label class="switch-row">
                 <span>Reduced Motion</span>
                 <input id="set-reduced-motion" type="checkbox" switch />
+              </label>
+              <label class="switch-row">
+                <span>Vibration / Haptics</span>
+                <input id="set-haptics" type="checkbox" switch />
+              </label>
+              <label class="field">
+                <span>Touch Controls</span>
+                <select id="set-touch-controls">
+                  <option value="auto">Auto (Touch / Android)</option>
+                  <option value="on">Always Show</option>
+                  <option value="off">Hidden</option>
+                </select>
               </label>
             </section>
           </div>

@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "vite --port 5173 --host 0.0.0.0",
     "build": "vite build",
-    "preview": "vite preview --port 4173 --host 0.0.0.0"
+    "preview": "vite preview --port 4173 --host 0.0.0.0",
+    "sync:android": "npm run build && rm -rf android/app/src/main/assets && mkdir -p android/app/src/main/assets && cp -r dist/* android/app/src/main/assets/",
+    "build:apk": "npm run sync:android && gradle -p android assembleRelease --no-daemon"
   },
   "dependencies": {
     "three": "^0.181.2"

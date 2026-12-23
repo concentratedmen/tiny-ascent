@@ -5,3 +5,11 @@ dist/
 .firebase/
 *.log
 .DS_Store
+android/.gradle/
+android/build/
+android/app/build/
+android/keystore/
+android/app/src/main/assets/
+android/local.properties
+release/
+
