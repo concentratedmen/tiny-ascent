@@ -1,0 +1,199 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: ascents
+// Document ID: {ascentId} (auto-generated 20-char ID via Firestore REST POST,
+//              or client-supplied ID 1..128 chars; immutable after creation)
+// Access Pattern: Anonymous public arcade leaderboard accessed via Firestore
+//                 REST API (src/services/leaderboard.js). Contains NO PII.
+//                 - GET  .../documents/ascents?pageSize=20 (public list, limit <= 20)
+//                 - POST .../documents/ascents (public create, strict validation)
+//                 - update / delete: ALWAYS denied (immutable scoreboard entries)
+// Fields (ALL required, NO extraneous fields allowed, ALL immutable):
+//   - name:       string (required, 1..18 chars, non-empty after trim(), <= 72 UTF-8 bytes)
+//                 - Climber display tag shown on the leaderboard.
+//   - timeSec:    number: int or float (required, 15.0 <= value <= 86400.0)
+//                 - Ascent completion time in seconds (REST sends doubleValue).
+//   - falls:      int (required, 0 <= value <= 9999)
+//                 - Total falls recorded during the run.
+//   - points:     int (required, 0 <= value <= 500000)
+//                 - Climb Points earned during the run.
+//   - difficulty: string (required, enum: 'breeze' | 'classic' | 'brutal')
+//                 - Difficulty preset selected for the run.
+//   - createdAt:  int (required, 1700000000000 <= value <= request.time.toMillis() + 86400000)
+//                 - Epoch ms timestamp (Date.now()); rejects pre-Nov-2023 and
+//                   far-future forged timestamps while allowing up to +24h clock skew.
+//
+// SECURITY TRADE-OFF NOTE (Anonymous Public Arcade Board):
+//   Tiny Ascent currently has no mandatory login wall and calls the Firestore
+//   REST API directly without Firebase Auth or App Check. Accordingly, `create`
+//   is intentionally open to unauthenticated callers ONLY under strict schema,
+//   type, length, enum, and numeric/timestamp bounds, and entries are immutable
+//   (`update` and `delete` denied).
+//   Because writes are unauthenticated, these rules CANNOT prevent automated
+//   spam submissions, per-user rate-limit evasion, or forged plausible scores
+//   that stay within valid bounds (no server-side gameplay attestation).
+//   Recommended hardening before broad public launch:
+//     1. Enable Firebase App Check enforcement (reCAPTCHA v3 / Enterprise).
+//     2. Add Firebase Auth (Anonymous or OAuth) and require `isAuthenticated()`
+//        plus an immutable `ownerUid` field checked with `uidUnchanged()`.
+//     3. Route score submission through a backend/Cloud Function with rate
+//        limiting, server-side run sanity checks, and Firestore `timestamp`
+//        set to `request.time`.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the caller is authenticated (reserved for future Auth hardening).
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated caller owns the resource by ID (reserved for future Auth hardening).
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify uid field matches caller on create (reserved for future Auth hardening).
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        (isAuthenticated() && request.resource.data.uid == request.auth.uid);
+    }
+
+    // Ensure uid field cannot be modified on update (reserved for future Auth hardening).
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate that all required fields exist in the document map.
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the document map contains only allowed fields.
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields are unchanged on update (reserved if updates are ever enabled).
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string type, character length bounds, non-empty after trim, and UTF-8 byte cap.
+    function isValidTrimmedString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen &&
+        val.trim().size() >= minLen &&
+        val.utf8().size() <= maxLen * 4;
+    }
+
+    // Validate strict integer type and inclusive numeric bounds.
+    function isValidIntRange(val, minVal, maxVal) {
+      return val is int &&
+        val >= minVal &&
+        val <= maxVal;
+    }
+
+    // Validate float or int type and inclusive numeric bounds (also rejects NaN and +/-Infinity).
+    function isValidNumberRange(val, minVal, maxVal) {
+      return (val is int || val is float) &&
+        val >= minVal &&
+        val <= maxVal;
+    }
+
+    // Validate allowed difficulty preset enum values.
+    function isValidDifficulty(val) {
+      return val is string && val in ['breeze', 'classic', 'brutal'];
+    }
+
+    // Validate client epoch-ms timestamp (>= 2023-11-14T22:13:20Z, <= server time + 24h clock skew).
+    function isValidCreatedAt(val) {
+      return val is int &&
+        val >= 1700000000000 &&
+        val <= request.time.toMillis() + 86400000;
+    }
+
+    // Enforce bounded list page size to match REST `?pageSize=20` and prevent bulk scraping.
+    function isValidLeaderboardQuery() {
+      return request.query.limit is int &&
+        request.query.limit > 0 &&
+        request.query.limit <= 20;
+    }
+
+    // Bound document ID length to guard against oversized client-supplied IDs on create.
+    function isValidAscentId(ascentId) {
+      return ascentId is string &&
+        ascentId.size() >= 1 &&
+        ascentId.size() <= 128;
+    }
+
+    // ===============================================================
+    // Domain Validator (Validator Function Pattern)
+    // ===============================================================
+
+    // Strictly validate leaderboard entry schema, types, enum values, and numeric/size bounds.
+    // Call in both `create` and any future `update` rule to prevent Update Bypass vulnerabilities.
+    function isValidAscent(data) {
+      let allowedFields = [
+        'name',
+        'timeSec',
+        'falls',
+        'points',
+        'difficulty',
+        'createdAt'
+      ];
+      return hasRequiredFields(data, allowedFields) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        isValidTrimmedString(data.name, 1, 18) &&
+        isValidNumberRange(data.timeSec, 15.0, 86400.0) &&
+        isValidIntRange(data.falls, 0, 9999) &&
+        isValidIntRange(data.points, 0, 500000) &&
+        isValidDifficulty(data.difficulty) &&
+        isValidCreatedAt(data.createdAt);
+    }
+
+    // ===============================================================
+    // Collection Rules: ascents
+    // ===============================================================
+
+    match /ascents/{ascentId} {
+      // Public leaderboard read (no PII stored in `ascents`).
+      // Split `get` and `list` because `request.query.limit` is only defined for `list` queries;
+      // checking it inside `allow read` would cause single-document `get` requests to fail.
+      allow get: if true;
+      allow list: if isValidLeaderboardQuery();
+
+      // Open anonymous arcade submission strictly gated by ID bounds and full domain validation.
+      // Note: no auth/rate-limiting on REST creates — see SECURITY TRADE-OFF NOTE above.
+      allow create: if isValidAscentId(ascentId) &&
+        isValidAscent(request.resource.data);
+
+      // Scoreboard entries are strictly immutable.
+      // If `update` is ever enabled, it MUST call isValidAscent(request.resource.data)
+      // and enforce authorization plus areImmutableFieldsUnchanged().
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny All Other Paths (including subcollections)
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

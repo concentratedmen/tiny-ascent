@@ -1,0 +1,18 @@
+{
+  "name": "tiny-ascent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A vibrant 3D vertical climbing and stealth-summit adventure where a miniature block climber scales a 1:1000 monolith past wildlife, rival climbers, and storms to sneak past a sleeping dinosaur.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --host 0.0.0.0"
+  },
+  "dependencies": {
+    "three": "^0.181.2"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0"
+  }
+}
